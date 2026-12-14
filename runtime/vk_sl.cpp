@@ -66,6 +66,7 @@ VkResult vk_sl_queue_present(VkQueue queue, const VkPresentInfoKHR *pi, VkSlPres
     (void)frame; return vkQueuePresentKHR(queue, pi);
 }
 int vk_sl_dlss_available(void) { return 0; }
+int vk_sl_dlss_dlaa_active(void) { return 0; }
 int vk_sl_dlssg_available(void) { return 0; }
 int vk_sl_dlssg_max_gen(void) { return 0; }
 int vk_sl_dlssg_dynamic_supported(void) { return 0; }
@@ -242,6 +243,7 @@ struct SlState {
 
     // Cached DLSS log state (logged once per mode/preset/size change)
     sl::DLSSMode last_dlss_mode = sl::DLSSMode::eOff;
+    std::atomic<bool> dlaa_active{false};   // last_dlss_mode is DLAA; read by the settings menu's thread
     sl::DLSSPreset last_dlss_preset = sl::DLSSPreset::eCount;
     uint32_t last_dlss_rw = 0, last_dlss_rh = 0, last_dlss_ow = 0, last_dlss_oh = 0;
 
@@ -749,6 +751,7 @@ void vk_sl_shutdown(void) {
     S.dlssg_max_gen = 0;
     S.dlssg_dynamic_avail = false;
     S.last_dlss_mode = sl::DLSSMode::eOff;
+    S.dlaa_active.store(false, std::memory_order_relaxed);
     S.last_dlss_preset = sl::DLSSPreset::eCount;
     S.last_dlss_rw = S.last_dlss_rh = S.last_dlss_ow = S.last_dlss_oh = 0;
     S.presented_total.store(0, std::memory_order_relaxed);
@@ -1043,6 +1046,7 @@ VkResult vk_sl_queue_present(VkQueue queue, const VkPresentInfoKHR *pi, VkSlPres
 }
 
 int vk_sl_dlss_available(void) { return vk_sl_active() && S.dlss_avail ? 1 : 0; }
+int vk_sl_dlss_dlaa_active(void) { return vk_sl_dlss_available() && S.dlaa_active.load(std::memory_order_relaxed); }
 int vk_sl_dlssg_available(void) { return vk_sl_active() && S.dlssg_avail ? 1 : 0; }
 int vk_sl_dlssg_max_gen(void) { return vk_sl_active() && S.dlssg_avail ? S.dlssg_max_gen.load() : 0; }
 int vk_sl_dlssg_dynamic_supported(void) { return vk_sl_active() && S.dlssg_avail && S.dlssg_dynamic_avail ? 1 : 0; }
@@ -1233,6 +1237,7 @@ int vk_sl_dlss_upscale(VkCommandBuffer cb, const VkSlUpscaleParams *p) {
     if (dopt.mode != S.last_dlss_mode || preset != S.last_dlss_preset || p->rw != S.last_dlss_rw ||
         p->rh != S.last_dlss_rh || p->ow != S.last_dlss_ow || p->oh != S.last_dlss_oh) {
         S.last_dlss_mode = dopt.mode;
+        S.dlaa_active.store(dopt.mode == sl::DLSSMode::eDLAA, std::memory_order_relaxed);
         S.last_dlss_preset = preset;
         S.last_dlss_rw = p->rw;
         S.last_dlss_rh = p->rh;
